@@ -16,15 +16,21 @@ export function watchFile(
   const targetName = basename(filePath);
   let watcher: FSWatcher;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
 
   const schedule = () => {
+    if (closed) return;
     clearTimeout(timer);
-    timer = setTimeout(onChange, debounceMs);
+    timer = setTimeout(() => {
+      if (!closed) onChange();
+    }, debounceMs);
   };
 
   try {
     watcher = watch(dirname(filePath), (_event, filename) => {
-      if (filename === targetName) schedule();
+      if (!filename || filename === targetName) {
+        schedule();
+      }
     });
   } catch {
     // Directory unwatchable (e.g. deleted) - fall back to watching the file
@@ -35,7 +41,13 @@ export function watchFile(
     }
   }
 
+  watcher.on("error", () => {
+    // Ignore transient OS watcher errors (e.g. unmounted/removed directory)
+  });
+
   return () => {
+    if (closed) return;
+    closed = true;
     clearTimeout(timer);
     watcher.close();
   };

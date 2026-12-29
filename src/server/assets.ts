@@ -1,4 +1,3 @@
-import { dirname } from "path";
 import { resolveAssetPath, getContentType } from "../utils/paths.ts";
 
 const ASSETS_PREFIX = "/__assets__/";
@@ -7,8 +6,12 @@ export function isAssetRequest(pathname: string): boolean {
   return pathname.startsWith(ASSETS_PREFIX);
 }
 
-export function extractAssetPath(pathname: string): string {
-  return decodeURIComponent(pathname.slice(ASSETS_PREFIX.length));
+export function extractAssetPath(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname.slice(ASSETS_PREFIX.length));
+  } catch {
+    return null;
+  }
 }
 
 export async function serveAsset(
@@ -34,7 +37,7 @@ export async function serveAsset(
     return new Response(file, {
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": "public, max-age=31536000",
+        "Cache-Control": "no-cache",
       },
     });
   } catch {
@@ -42,17 +45,26 @@ export async function serveAsset(
   }
 }
 
-export function rewriteAssetUrls(html: string, _markdownDir: string): string {
-  // Rewrite relative image src attributes to use the asset proxy
-  // Matches: src="./path" src="../path" src="path" (not http:// or data:)
+export function rewriteAssetUrls(html: string, _markdownDir?: string): string {
+  // Rewrite relative image src attributes to use the asset proxy.
+  // Preserves query strings and fragments (e.g. #gh-dark-mode-only).
   return html.replace(
-    /(<img[^>]*\ssrc=["'])(?!https?:\/\/|data:|\/\/)([^"']+)(["'][^>]*>)/gi,
-    (match, prefix, src, suffix) => {
-      // Skip if already proxied
-      if (src.startsWith(ASSETS_PREFIX)) {
+    /(<img\b[^>]*\ssrc=)(?:"(?!https?:\/\/|data:|blob:|\/\/)([^"]+)"|'(?!https?:\/\/|data:|blob:|\/\/)([^']+)')/gi,
+    (match, prefix: string, doubleSrc?: string, singleSrc?: string) => {
+      const quote = doubleSrc !== undefined ? '"' : "'";
+      const src = doubleSrc ?? singleSrc ?? "";
+      if (!src || src.startsWith(ASSETS_PREFIX)) {
         return match;
       }
-      return `${prefix}${ASSETS_PREFIX}${encodeURIComponent(src)}${suffix}`;
+
+      const suffixIdx = src.search(/[?#]/);
+      const pathPart = suffixIdx === -1 ? src : src.slice(0, suffixIdx);
+      const tailPart = suffixIdx === -1 ? "" : src.slice(suffixIdx);
+      if (!pathPart) {
+        return match;
+      }
+
+      return `${prefix}${quote}${ASSETS_PREFIX}${encodeURIComponent(pathPart)}${tailPart}${quote}`;
     },
   );
 }

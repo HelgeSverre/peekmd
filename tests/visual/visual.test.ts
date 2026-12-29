@@ -5,6 +5,7 @@ import {
   captureScreenshot,
   captureGistScreenshot,
   closeBrowser,
+  getBrowser,
 } from "./utils/screenshot.ts";
 import { compareImages, saveBaseline, loadBaseline } from "./utils/compare.ts";
 
@@ -180,6 +181,77 @@ describe("Visual Regression Tests", () => {
         }, 30000);
       }
     }
+  });
+
+  describe("Interactive UI", () => {
+    test("toggling dark mode re-renders Mermaid diagrams without syntax errors", async () => {
+      const browser = await getBrowser();
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        colorScheme: "light",
+      });
+      const page = await context.newPage();
+
+      try {
+        await page.goto(testServer.url, { waitUntil: "networkidle" });
+        await page.waitForFunction(
+          () => {
+            const containers = document.querySelectorAll("pre.mermaid");
+            return (
+              containers.length > 0 &&
+              Array.from(containers).every((c) => c.querySelector("svg"))
+            );
+          },
+          { timeout: 10000 },
+        );
+
+        for (const expectedDark of [true, false]) {
+          await page.click('[data-testid="theme-toggle"]');
+          await page.waitForFunction(
+            (dark) => document.documentElement.classList.contains("dark") === dark,
+            expectedDark,
+          );
+          await page.waitForFunction(
+            () => {
+              const containers = document.querySelectorAll("pre.mermaid");
+              return Array.from(containers).every(
+                (c) =>
+                  c.querySelector("svg") !== null &&
+                  !(c.textContent ?? "").includes("Syntax error in text"),
+              );
+            },
+            { timeout: 10000 },
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    }, 30000);
+
+    test("copy button copies raw markdown without toggling file tree", async () => {
+      const browser = await getBrowser();
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+      const page = await context.newPage();
+
+      try {
+        await page.goto(testServer.url, { waitUntil: "networkidle" });
+        const fileTree = page.locator('[data-testid="file-tree"]');
+        expect(await fileTree.getAttribute("open")).not.toBeNull();
+
+        await page.click('[data-testid="copy-button"]');
+        await page.waitForFunction(() =>
+          document.getElementById("toast")?.classList.contains("show"),
+        );
+
+        expect(await fileTree.getAttribute("open")).not.toBeNull();
+        expect(await page.locator("#toast").textContent()).toBe("Copied!");
+      } finally {
+        await context.close();
+      }
+    }, 30000);
   });
 
   describe("GitHub Gist comparison", () => {

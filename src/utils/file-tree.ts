@@ -1,6 +1,7 @@
 import { readdirSync, lstatSync } from "fs";
 import { join } from "path";
 import { FILE_ICON, FOLDER_ICON } from "../template/icons.ts";
+import { escapeHtml } from "./html.ts";
 
 export interface FileNode {
   name: string;
@@ -8,6 +9,8 @@ export interface FileNode {
   children?: FileNode[];
   size?: string;
 }
+
+const IGNORED_ENTRIES = new Set([".git", ".DS_Store"]);
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -23,26 +26,39 @@ export function getFileTree(
   if (currentDepth >= maxDepth) return [];
 
   try {
-    const items = readdirSync(dir);
-    const nodes: (FileNode | null)[] = items.slice(0, 20).map((item) => {
+    const entries = readdirSync(dir, { withFileTypes: true }).filter(
+      (entry) => !IGNORED_ENTRIES.has(entry.name),
+    );
+
+    // GitHub-style sort: folders first, then files, case-insensitively
+    entries.sort((a, b) => {
+      const aDir = a.isDirectory() ? 0 : 1;
+      const bDir = b.isDirectory() ? 0 : 1;
+      if (aDir !== bDir) return aDir - bDir;
+      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    });
+
+    const nodes: FileNode[] = [];
+    for (const entry of entries.slice(0, 20)) {
       try {
-        const fullPath = join(dir, item);
-        const stats = lstatSync(fullPath);
-        const isDir = stats.isDirectory();
-        const node: FileNode = {
-          name: item,
+        const fullPath = join(dir, entry.name);
+        const isDir = entry.isDirectory();
+        const size = isDir ? "" : formatSize(lstatSync(fullPath).size);
+        nodes.push({
+          name: entry.name,
           type: isDir ? "folder" : "file",
           children: isDir
-            ? getFileTree(fullPath, maxDepth, currentDepth + 1)
+            ? currentDepth + 1 < maxDepth
+              ? getFileTree(fullPath, maxDepth, currentDepth + 1)
+              : []
             : undefined,
-          size: isDir ? "" : formatSize(stats.size),
-        };
-        return node;
+          size,
+        });
       } catch {
-        return null;
+        // Skip unreadable entries
       }
-    });
-    return nodes.filter((node): node is FileNode => node !== null);
+    }
+    return nodes;
   } catch {
     return [];
   }
@@ -51,13 +67,15 @@ export function getFileTree(
 export function renderFileTree(nodes: FileNode[]): string {
   const rows = nodes.map((node, index) => {
     const icon = node.type === "folder" ? FOLDER_ICON : FILE_ICON;
+    const safeName = escapeHtml(node.name);
+    const safeSize = escapeHtml(node.size || "");
     return `<tr class="react-directory-row" id="folder-row-${index}">
       <td class="react-directory-row-name-cell-small-screen" colspan="2">
         <div class="react-directory-filename-column">
           ${icon}
           <div class="overflow-hidden">
             <div class="react-directory-filename-cell">
-              <div class="react-directory-truncate"><a title="${node.name}" class="Link--primary" href="#">${node.name}</a></div>
+              <div class="react-directory-truncate"><a title="${safeName}" class="Link--primary" href="#">${safeName}</a></div>
             </div>
           </div>
         </div>
@@ -66,7 +84,7 @@ export function renderFileTree(nodes: FileNode[]): string {
         <div class="react-directory-commit-message"><a data-pjax="true" title="Initial commit" class="Link--secondary" href="#">Initial commit</a></div>
       </td>
       <td>
-        <div class="react-directory-commit-age">${node.size || ""}</div>
+        <div class="react-directory-commit-age">${safeSize}</div>
       </td>
     </tr>`;
   });

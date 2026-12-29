@@ -1,4 +1,4 @@
-import { test, expect, describe } from "bun:test";
+import { test, expect, describe, beforeAll, afterAll } from "bun:test";
 import {
   getDirName,
   getRelativePath,
@@ -7,8 +7,15 @@ import {
   getContentType,
   resolveAssetPath,
 } from "../../src/utils/paths.ts";
-import { mkdirSync, writeFileSync, rmSync } from "fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+} from "fs";
 import { join } from "path";
+import { tmpdir } from "os";
 
 describe("getDirName", () => {
   test("extracts directory name from path", () => {
@@ -27,6 +34,10 @@ describe("getRelativePath", () => {
 
   test("returns empty string for current directory", () => {
     expect(getRelativePath("README.md")).toBe("");
+  });
+
+  test("returns empty string for files outside cwd", () => {
+    expect(getRelativePath("/tmp/elsewhere/README.md")).toBe("");
   });
 });
 
@@ -72,6 +83,7 @@ describe("getContentType", () => {
     expect(getContentType("image.gif")).toBe("image/gif");
     expect(getContentType("image.svg")).toBe("image/svg+xml");
     expect(getContentType("image.webp")).toBe("image/webp");
+    expect(getContentType("image.avif")).toBe("image/avif");
   });
 
   test("returns correct content type for web files", () => {
@@ -79,6 +91,8 @@ describe("getContentType", () => {
     expect(getContentType("style.css")).toBe("text/css");
     expect(getContentType("script.js")).toBe("application/javascript");
     expect(getContentType("data.json")).toBe("application/json");
+    expect(getContentType("readme.md")).toBe("text/markdown");
+    expect(getContentType("notes.txt")).toBe("text/plain");
   });
 
   test("returns octet-stream for unknown types", () => {
@@ -87,41 +101,100 @@ describe("getContentType", () => {
 });
 
 describe("resolveAssetPath", () => {
-  const testDir = join(process.cwd(), "tests", "fixtures", "assets-test");
+  let rootTmp: string;
+  let repoDir: string;
+  let docsDir: string;
+  let assetsDir: string;
+  let siblingSecretDir: string;
+  let externalDir: string;
 
-  test("setup test directory", () => {
-    try {
-      mkdirSync(testDir, { recursive: true });
-      writeFileSync(join(testDir, "test.png"), "test");
-    } catch {
-      // Ignore if already exists
-    }
+  beforeAll(() => {
+    rootTmp = mkdtempSync(join(tmpdir(), "peekmd-paths-"));
+    repoDir = join(rootTmp, "repo");
+    docsDir = join(repoDir, "docs");
+    assetsDir = join(repoDir, "assets");
+    siblingSecretDir = join(rootTmp, "repo-secret");
+    externalDir = join(rootTmp, "external");
+
+    mkdirSync(docsDir, { recursive: true });
+    mkdirSync(assetsDir, { recursive: true });
+    mkdirSync(siblingSecretDir, { recursive: true });
+    mkdirSync(externalDir, { recursive: true });
+
+    writeFileSync(join(docsDir, "local.png"), "local");
+    writeFileSync(join(docsDir, "foo..bar.png"), "double-dot-name");
+    writeFileSync(join(assetsDir, "logo.png"), "logo");
+    writeFileSync(join(siblingSecretDir, "secret.png"), "secret");
+    writeFileSync(join(externalDir, "diagram.png"), "diagram");
+
+    symlinkSync(
+      join(siblingSecretDir, "secret.png"),
+      join(docsDir, "escape-link.png"),
+    );
+  });
+
+  afterAll(() => {
+    rmSync(rootTmp, { recursive: true, force: true });
   });
 
   test("resolves relative path in markdown directory", () => {
-    const result = resolveAssetPath("test.png", testDir, process.cwd());
-    expect(result).toBe(join(testDir, "test.png"));
+    expect(resolveAssetPath("local.png", docsDir, repoDir)).toBe(
+      join(docsDir, "local.png"),
+    );
   });
 
-  test("blocks directory traversal", () => {
-    const result = resolveAssetPath(
-      "../../../etc/passwd",
-      testDir,
-      process.cwd(),
+  test("resolves relative path when markdownDir is outside cwd", () => {
+    expect(resolveAssetPath("./diagram.png", externalDir, repoDir)).toBe(
+      join(externalDir, "diagram.png"),
     );
-    expect(result).toBeNull();
+  });
+
+  test("allows parent-relative asset inside cwd", () => {
+    expect(resolveAssetPath("../assets/logo.png", docsDir, repoDir)).toBe(
+      join(assetsDir, "logo.png"),
+    );
+  });
+
+  test("allows filenames containing consecutive dots", () => {
+    expect(resolveAssetPath("foo..bar.png", docsDir, repoDir)).toBe(
+      join(docsDir, "foo..bar.png"),
+    );
+  });
+
+  test("supports repo-root-relative absolute image paths", () => {
+    expect(resolveAssetPath("/assets/logo.png", docsDir, repoDir)).toBe(
+      join(assetsDir, "logo.png"),
+    );
+  });
+
+  test("blocks directory traversal outside cwd and markdownDir", () => {
+    expect(resolveAssetPath("../../../etc/passwd", docsDir, repoDir)).toBeNull();
+    expect(
+      resolveAssetPath("../../repo-secret/secret.png", docsDir, repoDir),
+    ).toBeNull();
+  });
+
+  test("blocks sibling directory prefix bypass", () => {
+    expect(
+      resolveAssetPath(
+        join(siblingSecretDir, "secret.png"),
+        docsDir,
+        repoDir,
+      ),
+    ).toBeNull();
+  });
+
+  test("blocks symlink escape outside allowed directories", () => {
+    expect(resolveAssetPath("escape-link.png", docsDir, repoDir)).toBeNull();
+  });
+
+  test("rejects directories, null bytes, and empty paths", () => {
+    expect(resolveAssetPath(".", docsDir, repoDir)).toBeNull();
+    expect(resolveAssetPath("", docsDir, repoDir)).toBeNull();
+    expect(resolveAssetPath("local.png\0.jpg", docsDir, repoDir)).toBeNull();
   });
 
   test("returns null for non-existent files", () => {
-    const result = resolveAssetPath("nonexistent.png", testDir, process.cwd());
-    expect(result).toBeNull();
-  });
-
-  test("cleanup test directory", () => {
-    try {
-      rmSync(testDir, { recursive: true });
-    } catch {
-      // Ignore cleanup errors
-    }
+    expect(resolveAssetPath("nonexistent.png", docsDir, repoDir)).toBeNull();
   });
 });

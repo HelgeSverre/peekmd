@@ -13,28 +13,85 @@ export const ALERT_ICONS: Record<AlertType, string> = {
 
 const ALERT_TYPES = ["note", "tip", "important", "warning", "caution"] as const;
 
-export function processAlerts(html: string): string {
-  const alertBlockRegex = /<blockquote>([\s\S]*?)<\/blockquote>/gi;
-  const alertPrefixRegex =
-    /^\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:<br\s*\/?>(?:\s*)?|\s)*/i;
+const TAG_SCANNER = /<(\/?)(pre|blockquote)\b[^>]*>/gi;
+const ALERT_STANDALONE_P_REGEX =
+  /^\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*<\/p>\s*/i;
+const ALERT_PREFIX_P_REGEX =
+  /^\s*<p>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:<br\s*\/?>|\s)+/i;
 
-  return html.replace(alertBlockRegex, (match, inner) => {
-    const prefixMatch = inner.match(alertPrefixRegex);
-    if (!prefixMatch) {
-      return match;
-    }
+function convertBlockquote(openTag: string, inner: string): string {
+  const standaloneMatch = inner.match(ALERT_STANDALONE_P_REGEX);
+  const prefixMatch = standaloneMatch ?? inner.match(ALERT_PREFIX_P_REGEX);
 
-    const typeKey = prefixMatch[1].toLowerCase() as AlertType;
-    const icon = ALERT_ICONS[typeKey] || "";
-    const title =
-      prefixMatch[1].charAt(0) + prefixMatch[1].slice(1).toLowerCase();
-    const cleanedContent = inner.replace(alertPrefixRegex, "<p>").trim();
+  if (!prefixMatch?.[1]) {
+    const processedInner = processAlerts(inner);
+    return `${openTag}${processedInner}</blockquote>`;
+  }
 
-    return `<div class="markdown-alert markdown-alert-${typeKey}">
+  const typeKey = prefixMatch[1].toLowerCase() as AlertType;
+  const icon = ALERT_ICONS[typeKey] || "";
+  const title = typeKey.charAt(0).toUpperCase() + typeKey.slice(1);
+  const rawBody = standaloneMatch
+    ? inner.slice(standaloneMatch[0].length).trim()
+    : `<p>${inner.slice(prefixMatch[0].length).trim()}`;
+  const cleanedContent = processAlerts(rawBody);
+
+  return `<div class="markdown-alert markdown-alert-${typeKey}">
       <p class="markdown-alert-title">${icon}${title}</p>
       ${cleanedContent}
     </div>`;
-  });
+}
+
+export function processAlerts(html: string): string {
+  if (!/<blockquote/i.test(html)) {
+    return html;
+  }
+
+  const scanner = new RegExp(TAG_SCANNER.source, "gi");
+  let result = "";
+  let lastIndex = 0;
+  let preDepth = 0;
+  let bqDepth = 0;
+  let bqStart = 0;
+  let bqOpenTag = "";
+  let innerStart = 0;
+
+  let match: RegExpExecArray | null;
+  while ((match = scanner.exec(html)) !== null) {
+    const isClosing = match[1] === "/";
+    const tagName = match[2]!.toLowerCase();
+
+    if (tagName === "pre") {
+      if (isClosing) {
+        if (preDepth > 0) preDepth--;
+      } else {
+        preDepth++;
+      }
+      continue;
+    }
+
+    if (preDepth > 0) continue;
+
+    if (!isClosing) {
+      if (bqDepth === 0) {
+        bqStart = match.index;
+        bqOpenTag = match[0];
+        innerStart = match.index + match[0].length;
+      }
+      bqDepth++;
+    } else if (bqDepth > 0) {
+      bqDepth--;
+      if (bqDepth === 0) {
+        result += html.slice(lastIndex, bqStart);
+        const inner = html.slice(innerStart, match.index);
+        result += convertBlockquote(bqOpenTag, inner);
+        lastIndex = match.index + match[0].length;
+      }
+    }
+  }
+
+  result += html.slice(lastIndex);
+  return result;
 }
 
 export function isAlertType(type: string): type is AlertType {

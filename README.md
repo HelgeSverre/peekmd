@@ -5,7 +5,7 @@
 [![GitHub release](https://img.shields.io/github/v/release/HelgeSverre/peekmd)](https://github.com/HelgeSverre/peekmd/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-A CLI tool to preview markdown files with GitHub-style rendering in your browser.
+A CLI tool to preview markdown files with GitHub-style rendering and live reload in your browser.
 
 | Light mode | Dark mode |
 |---|---|
@@ -13,26 +13,23 @@ A CLI tool to preview markdown files with GitHub-style rendering in your browser
 
 ## Features
 
-- GitHub Flavored Markdown (GFM) rendering
-- Syntax highlighting for code blocks (50+ languages)
-- GitHub-style alerts (`[!NOTE]`, `[!TIP]`, `[!WARNING]`, `[!IMPORTANT]`, `[!CAUTION]`)
-- Mermaid diagram rendering (flowcharts, sequence diagrams, pie charts, etc.)
-- Task lists with checkboxes
-- Strikethrough text
-- Footnotes
-- Anchor links on headings
-- File tree sidebar with collapse state persistence
-- Copy raw markdown to clipboard
-- Local image proxying (relative image paths just work)
-- Dark mode with system preference detection
-- Auto port selection when default port is in use
-- Opens in your default browser automatically
-- Auto-closes when you close the browser tab
-- Cross-platform: macOS, Linux, Windows
+- **GitHub Flavored Markdown (GFM)** — tables, task lists (including nested and ordered), strikethrough, footnotes, and autolinks
+- **Live reload on save** — watches your markdown file (including atomic editor saves) and reloads connected tabs over WebSocket
+- **Syntax highlighting** — powered by `highlight.js` for fenced code blocks with a language tag
+- **GitHub-style alerts** — `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]`
+- **Mermaid diagrams** — flowcharts, sequence diagrams, pie charts, and more (loaded on demand when diagrams are present, with dark mode re-rendering)
+- **Heading anchor links** — GitHub-style deduplicated slugs and hover anchors
+- **File tree sidebar** — GitHub-style directory listing (folders first, sorted alphabetically) with persistent collapse state
+- **Copy raw markdown** — one-click copy to clipboard with toast feedback
+- **Local image proxying** — relative, parent-relative, and repo-root image paths work out of the box, including GitHub's `#gh-dark-mode-only` and `#gh-light-mode-only` fragments
+- **Dark mode** — follows your OS preference with no white flash on load, manual toggle, and cross-tab sync
+- **Zero-hassle local server** — custom port support with automatic fallback if in use, opens your default browser automatically, and shuts down cleanly when the last tab closes
+- **Shell completions** — included for Zsh, Bash, and Fish
+- **Cross-platform** — macOS, Linux, and Windows
 
 ## Requirements
 
-**[Bun](https://bun.sh) is required** to run peekmd. Install it with:
+**[Bun](https://bun.sh) is required** to run peekmd (unless you compile a standalone binary). Install it with:
 
 ```bash
 curl -fsSL https://bun.sh/install | bash
@@ -68,7 +65,7 @@ peekmd README.md
 
 ### Manual Installation (from source)
 
-Clone the repository and choose one of the following approaches:
+Clone the repository and install dependencies:
 
 ```bash
 git clone https://github.com/HelgeSverre/peekmd.git
@@ -78,15 +75,10 @@ bun install
 
 #### Option A: Link for Development
 
-This creates a symlink so you can run `peekmd` from anywhere. Requires Bun to be in your PATH.
+Creates a symlink so you can run `peekmd` from anywhere (requires Bun in your PATH):
 
 ```bash
 bun link
-```
-
-Now you can run:
-
-```bash
 peekmd /path/to/file.md
 ```
 
@@ -98,13 +90,13 @@ bun unlink peekmd
 
 #### Option B: Build Standalone Binary
 
-This creates a self-contained executable that works without Bun installed at runtime.
+Creates a self-contained executable that works without Bun installed at runtime:
 
 ```bash
 bun run compile
 ```
 
-This creates a `peekmd` binary in the project directory. Move it to your PATH:
+Move the generated `peekmd` binary to your PATH:
 
 ```bash
 # macOS/Linux
@@ -120,31 +112,59 @@ mv peekmd ~/.local/bin/
 # Preview a markdown file
 peekmd README.md
 
-# Preview any markdown file
+# Preview a file in a subdirectory or anywhere on disk
 peekmd docs/guide.md
-
-# Preview with full path
 peekmd /path/to/file.md
 
-# Show version
+# Use a specific port (0 picks a random available port)
+peekmd -p 8080 README.md
+
+# Run the server without opening a browser
+peekmd --no-open README.md
+
+# Preview a file whose name starts with a dash
+peekmd -- -notes.md
+
+# Show help or version
+peekmd --help
 peekmd --version
 ```
 
-## How it works
+### Options
 
-1. Reads the markdown file and renders it to HTML using `markdown-it` with syntax highlighting, alerts, mermaid diagrams, and other GFM extensions
-2. Generates a file tree from the current working directory (3 levels deep, max 20 items per level)
-3. Extracts a description from the first paragraph after any heading
-4. Wraps everything in a GitHub-style HTML template with header, navigation, sidebar, and file tree
-5. Starts a local Bun server (default port 3456, auto-selects if in use) and opens the preview in your browser
-6. Proxies relative image paths through the server so local images render correctly
-7. Auto-closes the server when you close the browser tab
+| Flag | Description |
+|---|---|
+| `-p, --port <port>` | Port to listen on (default: `3456`; auto-selects another port if in use) |
+| `--no-open`, `--no-browser` | Start the preview server without opening a browser (auto-enabled when `CI=true`) |
+| `-v, --version` | Print the version number |
+| `-h, --help` | Show usage help |
+
+## Shell Completions
+
+Completion scripts are provided in [`completions/`](completions/):
+
+- **Zsh** — copy `completions/_peekmd` to a directory in your `$fpath` (e.g. `~/.zfunc/_peekmd`) and reload completions (`compinit`).
+- **Bash** — source `completions/peekmd.bash` in `~/.bashrc` or copy it to `/etc/bash_completion.d/peekmd`.
+- **Fish** — copy `completions/peekmd.fish` to `~/.config/fish/completions/peekmd.fish`.
+
+## How It Works
+
+1. Reads the target markdown file and renders it to HTML with `markdown-it`, `highlight.js`, alerts, task lists, footnotes, deduplicated heading anchors, and Mermaid support
+2. Builds a sorted, GitHub-style file listing of the markdown file's directory (up to 20 entries, excluding `.git` and `.DS_Store`)
+3. Extracts a description from the first text paragraph (skipping frontmatter, badges, and code blocks) for the sidebar
+4. Starts a local `Bun.serve()` server (default port `3456`, falling back automatically if busy) and opens the URL in your default browser
+5. Proxies local images through `/__assets__/` with strict directory-containment checks and `Cache-Control: no-cache` so updated images always show immediately
+6. Watches the file's parent directory (surviving atomic editor saves) and broadcasts reload events over WebSocket when the file content changes
+7. Shuts down the server and file watcher cleanly once the last browser tab closes (or on `Ctrl+C` in `--no-open` mode)
 
 ## Development
 
 ```bash
 # Run in development mode (previews README.md)
 bun run dev
+
+# Typecheck with TypeScript
+bun run typecheck
 
 # Format code
 bun run format
@@ -156,29 +176,29 @@ bun run compile
 ## Testing
 
 ```bash
-# Run all unit tests
-bun test
+# Run unit and integration tests
+bun run test
 
 # Run tests with watch mode
-bun test --watch
+bun run test:watch
 
 # Run tests with coverage
-bun test --coverage
+bun run test:coverage
 
-# Run visual regression tests
+# Run visual regression tests (requires Playwright Chromium)
 bun run test:visual
 
-# Update visual baselines (after intentional UI changes)
-bun run test:visual:update
-
-# Run visual tests without GitHub gist comparison (faster)
+# Run visual tests without live GitHub Gist comparison (faster)
 bun run test:visual:local
 
-# Manual testing with kitchen-sink file
+# Update visual baselines after intentional UI changes
+bun run test:visual:update
+
+# Manual preview with the kitchen-sink fixture
 bun run test:manual
 ```
 
-Visual regression tests use Playwright to capture screenshots across multiple viewports (desktop, tablet, mobile) and color modes (light, dark), then compare against baseline images using pixelmatch.
+Visual regression tests use Playwright to capture screenshots across multiple viewports (desktop, tablet, mobile) and color modes (light, dark), then compare against baseline images using `pixelmatch`.
 
 ## Troubleshooting
 
@@ -190,7 +210,7 @@ Bun is not installed or not in your PATH. Install it:
 curl -fsSL https://bun.sh/install | bash
 ```
 
-Then restart your terminal or run:
+Then restart your terminal or reload your shell profile:
 
 ```bash
 source ~/.bashrc  # or ~/.zshrc
@@ -198,18 +218,13 @@ source ~/.bashrc  # or ~/.zshrc
 
 ### "ReferenceError: Bun is not defined"
 
-You're running with Node.js instead of Bun. This can happen if:
-
-- You installed an older version of peekmd
-- The shebang is incorrect
-
-Update to the latest version:
+You're running with Node.js instead of Bun. Make sure Bun is installed and up to date:
 
 ```bash
 bun install -g peekmd@latest
 ```
 
-Or if running from source, make sure `cli.ts` has `#!/usr/bin/env bun` as the first line.
+If running from source, ensure `src/cli.ts` has `#!/usr/bin/env bun` on the first line and run it with `bun run ./src/cli.ts <file.md>`.
 
 ## License
 

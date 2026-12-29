@@ -1,4 +1,7 @@
-import { test, expect, describe } from "bun:test";
+import { test, expect, describe, beforeAll, afterAll } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
 import {
   formatSize,
   getFileTree,
@@ -26,29 +29,57 @@ describe("formatSize", () => {
 });
 
 describe("getFileTree", () => {
-  test("returns array of FileNodes", () => {
-    const tree = getFileTree(process.cwd(), 1);
+  let tempDir: string;
 
-    expect(Array.isArray(tree)).toBe(true);
-    if (tree.length > 0) {
-      expect(tree[0]).toHaveProperty("name");
-      expect(tree[0]).toHaveProperty("type");
-    }
+  beforeAll(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "peekmd-tree-"));
+    mkdirSync(join(tempDir, "zebra"));
+    mkdirSync(join(tempDir, "alpha"));
+    mkdirSync(join(tempDir, ".git"));
+    writeFileSync(join(tempDir, ".DS_Store"), "junk");
+    writeFileSync(join(tempDir, "README.md"), "# Hi");
+    writeFileSync(join(tempDir, "a-file.txt"), "hello");
+    writeFileSync(join(tempDir, "alpha", "nested.md"), "nested");
+  });
+
+  afterAll(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  test("sorts folders before files alphabetically and excludes .git and .DS_Store", () => {
+    const tree = getFileTree(tempDir, 1);
+    expect(tree.map((n) => `${n.type}:${n.name}`)).toEqual([
+      "folder:alpha",
+      "folder:zebra",
+      "file:a-file.txt",
+      "file:README.md",
+    ]);
+  });
+
+  test("populates nested children when maxDepth > 1", () => {
+    const tree = getFileTree(tempDir, 2);
+    const alpha = tree.find((n) => n.name === "alpha");
+    expect(alpha?.children?.map((c) => c.name)).toEqual(["nested.md"]);
   });
 
   test("respects max depth", () => {
-    const tree = getFileTree(process.cwd(), 0);
-    expect(tree).toEqual([]);
+    expect(getFileTree(tempDir, 0)).toEqual([]);
   });
 
   test("returns empty array for non-existent directory", () => {
-    const tree = getFileTree("/non/existent/path", 1);
-    expect(tree).toEqual([]);
+    expect(getFileTree("/non/existent/path", 1)).toEqual([]);
   });
 
-  test("limits items per directory", () => {
-    const tree = getFileTree(process.cwd(), 1);
-    expect(tree.length).toBeLessThanOrEqual(20);
+  test("limits items per directory to 20", () => {
+    const manyDir = mkdtempSync(join(tmpdir(), "peekmd-many-"));
+    try {
+      for (let i = 0; i < 25; i++) {
+        writeFileSync(join(manyDir, `file-${String(i).padStart(2, "0")}.txt`), "x");
+      }
+      expect(getFileTree(manyDir, 1).length).toBe(20);
+    } finally {
+      rmSync(manyDir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -87,5 +118,15 @@ describe("renderFileTree", () => {
 
     expect(output).toContain('id="folder-row-0"');
     expect(output).toContain('id="folder-row-1"');
+  });
+
+  test("escapes HTML special characters in filenames", () => {
+    const nodes: FileNode[] = [
+      { name: '<img src=x onerror="alert(1)">.md', type: "file", size: "10 B" },
+    ];
+    const output = renderFileTree(nodes);
+
+    expect(output).not.toContain("<img src=x");
+    expect(output).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;.md");
   });
 });

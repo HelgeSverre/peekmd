@@ -25,7 +25,7 @@ async function startServer() {
   const markdownDir = dirname(filePath);
 
   const state: ServerState = { server: null, isOpen: true };
-  const { server, port, stop: stopServer } = await createServer(
+  const { port, stop: stopServer } = await createServer(
     {
       port: 0,
       filePath,
@@ -34,6 +34,7 @@ async function startServer() {
       repoName,
       dirPath,
       markdownDir,
+      autoClose: false,
     },
     state,
   );

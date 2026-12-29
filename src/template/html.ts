@@ -1,5 +1,10 @@
 import { getStyles } from "./styles.ts";
-import { getScripts, getMermaidInit } from "./scripts.ts";
+import {
+  getScripts,
+  getMermaidInit,
+  getThemeInitScript,
+} from "./scripts.ts";
+import { escapeHtml, serializeJsonForScript } from "../utils/html.ts";
 import {
   ACTIVITY_ICON,
   CHEVRON_DOWN_ICON,
@@ -54,26 +59,38 @@ const NAV_ITEMS: NavItem[] = [
   { icon: GRAPH_ICON, label: "Insights" },
 ];
 
-function renderNav(): string {
-  return NAV_ITEMS.map(
-    (item) =>
-      `<a href="#" class="UnderlineNav-item${item.selected ? " selected" : ""}">${item.icon}${item.label}</a>`,
-  ).join("\n      ");
-}
+const RENDERED_NAV = NAV_ITEMS.map(
+  (item) =>
+    `<a href="#" class="UnderlineNav-item${item.selected ? " selected" : ""}">${item.icon}${item.label}</a>`,
+).join("\n      ");
 
 export function getHtml(data: TemplateData): string {
   const styles = getStyles();
   const scripts = getScripts();
-  const mermaidInit = getMermaidInit();
+  const themeInit = getThemeInitScript();
+  const hasMermaid = data.content.includes('class="mermaid"');
+  const mermaidTag = hasMermaid
+    ? `\n  <script type="module">${getMermaidInit()}</script>`
+    : "";
+
+  const safeFilename = escapeHtml(data.filename);
+  const safeRepoName = escapeHtml(data.repoName);
+  const safeDirPath = escapeHtml(data.dirPath || ".");
+  const safeDescription = escapeHtml(data.description);
+  const safeStars = escapeHtml(data.stars || "0");
+  const safeWatchers = escapeHtml(data.watchers || "1");
+  const safeForks = escapeHtml(data.forks || "0");
+  const serializedRawContent = serializeJsonForScript(data.rawContent);
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${data.filename} - ${data.repoName}</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📝</text></svg>">
-  <script type="module">${mermaidInit}</script>
+  <meta name="color-scheme" content="light dark">
+  <script>${themeInit}</script>
+  <title>${safeFilename} - ${safeRepoName}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📝</text></svg>">${mermaidTag}
   <style>${styles}</style>
 </head>
 <body>
@@ -85,7 +102,7 @@ export function getHtml(data: TemplateData): string {
     <nav class="AppHeader-nav">
       <a href="#">Pull requests</a>
       <a href="#">Issues</a>
-      <button class="dark-toggle" id="darkToggle" data-testid="theme-toggle" data-tooltip="Toggle dark mode">
+      <button type="button" class="dark-toggle" id="darkToggle" data-testid="theme-toggle" aria-label="Toggle dark mode" data-tooltip="Toggle dark mode">
         ${SUN_ICON}
         ${MOON_ICON}
       </button>
@@ -97,16 +114,16 @@ export function getHtml(data: TemplateData): string {
     <div class="repohead-details-container">
       ${REPO_ICON}
       <div class="repohead-name">
-        <a href="#">${data.repoName}</a>
+        <a href="#">${safeRepoName}</a>
         <span class="separator">/</span>
-        <a href="#">${data.filename}</a>
+        <a href="#">${safeFilename}</a>
       </div>
     </div>
   </div>
 
   <nav class="UnderlineNav" data-testid="repo-nav">
     <div class="UnderlineNav-body">
-      ${renderNav()}
+      ${RENDERED_NAV}
     </div>
   </nav>
 
@@ -118,10 +135,10 @@ export function getHtml(data: TemplateData): string {
             <summary class="Box-header">
               <div class="Box-header-title">
                 ${FOLDER_ICON}
-                ${data.dirPath || "."}
+                ${safeDirPath}
               </div>
               <span class="Box-header-actions">
-                <button class="btn-icon" id="copyBtn" data-testid="copy-button" aria-label="Copy" data-tooltip="Copy">
+                <button type="button" class="btn-icon" id="copyBtn" data-testid="copy-button" aria-label="Copy" data-tooltip="Copy">
                   ${COPY_ICON}
                 </button>
                 <span class="details-toggle">
@@ -142,7 +159,7 @@ export function getHtml(data: TemplateData): string {
           <div class="BorderGrid-row">
             <div class="BorderGrid-cell sidebar-about">
               <h2>About</h2>
-              <p>${data.description}</p>
+              <p>${safeDescription}</p>
               <div class="my-3">
                 ${data.topics}
               </div>
@@ -160,15 +177,15 @@ export function getHtml(data: TemplateData): string {
               </a>
               <a class="sidebar-link" href="#">
                 ${STAR_ICON}
-                <strong>${data.stars || "0"}</strong> stars
+                <strong>${safeStars}</strong> stars
               </a>
               <a class="sidebar-link" href="#">
                 ${EYE_ICON}
-                <strong>${data.watchers || "1"}</strong> watching
+                <strong>${safeWatchers}</strong> watching
               </a>
               <a class="sidebar-link" href="#">
                 ${GIT_BRANCH_ICON}
-                <strong>${data.forks || "0"}</strong> forks
+                <strong>${safeForks}</strong> forks
               </a>
             </div>
           </div>
@@ -191,8 +208,8 @@ export function getHtml(data: TemplateData): string {
       </div>
     </div>
   </div>
-  <div class="toast" id="toast"></div>
-  <script id="raw-content" type="application/json">${JSON.stringify(data.rawContent)}</script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script id="raw-content" type="application/json">${serializedRawContent}</script>
   <script>${scripts}</script>
 </body>
 </html>`;

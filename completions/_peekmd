@@ -5,12 +5,13 @@
 _peekmd() {
   local -a args
   args=(
-    '(-v --version)'{-v,--version}'[Print the version number]'
+    '(-p --port)'{-p,--port}'[Port to listen on (default: 3456)]:port:'
     '--no-open[Do not open the browser (server only)]'
     '--no-browser[Alias for --no-open]'
-    '--help[Show help]'
+    '(-v --version)'{-v,--version}'[Print the version number]'
+    '(-h --help)'{-h,--help}'[Show help]'
   )
-  _arguments -s $args '*:markdown file:_files -g "*.md"'
+  _arguments -s $args '*:markdown file:_files -g "*.(md|markdown|mdown)"'
 }
 
 _peekmd "$@"

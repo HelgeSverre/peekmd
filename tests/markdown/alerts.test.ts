@@ -4,6 +4,7 @@ import {
   ALERT_ICONS,
   isAlertType,
 } from "../../src/markdown/plugins/alerts.ts";
+import { renderMarkdown } from "../../src/markdown/parser.ts";
 
 describe("processAlerts", () => {
   test("converts NOTE blockquote to alert", () => {
@@ -58,11 +59,46 @@ describe("processAlerts", () => {
     expect(output).toBe(input);
   });
 
-  test("handles case-insensitive alert types", () => {
+  test("handles case-insensitive alert types with capitalized title", () => {
     const input = "<blockquote><p>[!note]\nLowercase note.</p></blockquote>";
     const output = processAlerts(input);
 
     expect(output).toContain('class="markdown-alert markdown-alert-note"');
+    expect(output).toContain(`${ALERT_ICONS.note}Note</p>`);
+  });
+
+  test("avoids empty paragraph when alert header is on its own paragraph", () => {
+    const output = renderMarkdown("> [!TIP]\n>\n> First paragraph.\n>\n> Second paragraph.");
+
+    expect(output).toContain('class="markdown-alert markdown-alert-tip"');
+    expect(output).not.toContain("<p></p>");
+    expect(output).toContain("<p>First paragraph.</p>");
+    expect(output).toContain("<p>Second paragraph.</p>");
+  });
+
+  test("preserves nested blockquotes inside alerts", () => {
+    const output = renderMarkdown("> [!NOTE]\n> Outer text\n>\n> > Nested quote");
+
+    expect(output).toContain('class="markdown-alert markdown-alert-note"');
+    expect(output).toContain("<blockquote>\n<p>Nested quote</p>\n</blockquote>");
+    expect(output).not.toMatch(/<\/div>\s*<\/blockquote>/);
+  });
+
+  test("converts alerts nested inside regular blockquotes", () => {
+    const input =
+      "<blockquote><p>Outer</p><blockquote><p>[!WARNING]\nInner warning.</p></blockquote></blockquote>";
+    const output = processAlerts(input);
+
+    expect(output).toContain("<blockquote><p>Outer</p>");
+    expect(output).toContain('class="markdown-alert markdown-alert-warning"');
+    expect(output).toContain("Inner warning.");
+  });
+
+  test("does not transform blockquotes inside pre blocks", () => {
+    const input = "<pre><blockquote><p>[!NOTE]\nLiteral</p></blockquote></pre>";
+    const output = processAlerts(input);
+
+    expect(output).toBe(input);
   });
 });
 

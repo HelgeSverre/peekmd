@@ -13,6 +13,8 @@ export interface ParserOptions {
   typographer?: boolean;
 }
 
+let defaultParser: MarkdownItType | null = null;
+
 export function createParser(options: ParserOptions = {}): MarkdownItType {
   const md = new MarkdownIt({
     html: options.html ?? true,
@@ -34,54 +36,103 @@ export function renderMarkdown(
   content: string,
   options?: ParserOptions,
 ): string {
-  const html = createParser(options).render(content);
+  const parser = options
+    ? createParser(options)
+    : (defaultParser ??= createParser());
+  const html = parser.render(content);
   return processAlerts(html);
 }
 
-export function extractDescription(content: string): string {
-  const lines = content.split("\n");
-  let foundHeading = false;
+function cleanDescriptionLine(trimmed: string): string {
+  return trimmed
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "") // Remove images
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // Convert links to text
+    .replace(/\*\*([^*]+)\*\*/g, "$1") // Remove **bold**
+    .replace(/__([^_]+)__/g, "$1") // Remove __bold__
+    .replace(/\*([^*]+)\*/g, "$1") // Remove *italic*
+    .replace(/(^|[^\w])_([^_]+)_(?=[^\w]|$)/g, "$1$2") // Remove _italic_
+    .replace(/~~([^~]+)~~/g, "$1") // Remove ~~strikethrough~~
+    .replace(/`([^`]+)`/g, "$1") // Remove inline code
+    .replace(/\s+/g, " ") // Normalize whitespace
+    .trim();
+}
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+function isSkippableLine(trimmed: string): boolean {
+  return (
+    !trimmed ||
+    /^[-*+]\s/.test(trimmed) || // Unordered lists
+    /^(?:[-*_]\s*){3,}$/.test(trimmed) || // Horizontal rules
+    trimmed.startsWith("!") || // Images
+    trimmed.startsWith("|") || // Tables
+    trimmed.startsWith(">") || // Blockquotes
+    trimmed.startsWith("[!") || // Badge links / alerts
+    /^\d+\.\s/.test(trimmed) || // Ordered lists
+    /^</.test(trimmed) || // HTML tags
+    /^\[.*\]:/.test(trimmed) // Reference links
+  );
+}
+
+export function extractDescription(content: string): string {
+  const lines = content.split(/\r?\n/);
+  let foundHeading = false;
+  let fallbackParagraph: string | null = null;
+  let fenceChar = "";
+  let fenceLen = 0;
+  let i = 0;
+
+  // Skip YAML frontmatter at top of document
+  if (lines[0]?.trim() === "---") {
+    for (let j = 1; j < lines.length; j++) {
+      const t = lines[j]?.trim();
+      if (t === "---" || t === "...") {
+        i = j + 1;
+        break;
+      }
+    }
+  }
+
+  for (; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+
+    // Track fenced code blocks (``` or ~~~)
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch?.[1]) {
+      const char = fenceMatch[1][0]!;
+      const len = fenceMatch[1].length;
+      if (!fenceChar) {
+        fenceChar = char;
+        fenceLen = len;
+        continue;
+      }
+      if (char === fenceChar && len >= fenceLen && trimmed === fenceMatch[1]) {
+        fenceChar = "";
+        fenceLen = 0;
+        continue;
+      }
+    }
+    if (fenceChar) continue;
+
     if (trimmed.startsWith("#")) {
       foundHeading = true;
       continue;
     }
-    // Skip non-text content
-    if (
-      !foundHeading ||
-      !trimmed ||
-      trimmed.startsWith("-") ||
-      trimmed.startsWith("*") ||
-      trimmed.startsWith("`") ||
-      trimmed.startsWith("!") || // Images
-      trimmed.startsWith("|") || // Tables
-      trimmed.startsWith(">") || // Blockquotes
-      trimmed.startsWith("[!") || // Alerts
-      /^\d+\./.test(trimmed) || // Ordered lists
-      /^</.test(trimmed) || // HTML tags
-      /^\[.*\]:/.test(trimmed) // Reference links
-    ) {
+
+    if (isSkippableLine(trimmed)) {
       continue;
     }
 
-    // Found a text paragraph - extract it
-    const description = trimmed
-      .replace(/!\[([^\]]*)\]\([^)]+\)/g, "") // Remove images
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // Convert links to text
-      .replace(/\*\*([^*]+)\*\*/g, "$1") // Remove bold
-      .replace(/\*([^*]+)\*/g, "$1") // Remove italic
-      .replace(/`([^`]+)`/g, "$1") // Remove inline code
-      .replace(/\s+/g, " ") // Normalize whitespace
-      .trim();
+    const description = cleanDescriptionLine(trimmed);
+    if (!description) continue;
 
-    if (description) {
+    if (foundHeading) {
       return description;
+    }
+    if (fallbackParagraph === null) {
+      fallbackParagraph = description;
     }
   }
 
-  return "No description provided.";
+  return fallbackParagraph ?? "No description provided.";
 }
 
 /**

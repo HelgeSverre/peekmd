@@ -4,6 +4,7 @@ import {
   type Token,
   type Env,
 } from "markdown-it";
+import { escapeHtml } from "../../utils/html.ts";
 
 const MERMAID_INFO = "mermaid";
 
@@ -23,11 +24,10 @@ export function createMermaidPlugin(md: MarkdownIt): void {
     const token = tokens[idx];
     if (!token) return "";
 
-    const info = token.info.trim();
+    const info = token.info.trim().split(/\s+/)[0]?.toLowerCase();
 
     if (info === MERMAID_INFO) {
-      // Don't escape mermaid content - it's parsed by mermaid.js, not rendered as HTML
-      const code = token.content.trim();
+      const code = escapeHtml(token.content.trim());
       return `<pre class="mermaid">${code}</pre>\n`;
     }
 

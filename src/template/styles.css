@@ -1,5 +1,7 @@
 /* CSS Custom Properties */
 :root {
+  color-scheme: light;
+
   /* Canvas/Backgrounds */
   --color-canvas-default: #ffffff;
   --color-canvas-subtle: #f6f8fa;
@@ -125,15 +127,6 @@
   margin: 0;
   padding: 0;
 }
-*,
-*::before,
-*::after {
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    color 0.2s ease,
-    fill 0.2s ease;
-}
 body {
   font-family:
     "Mona Sans VF", -apple-system, "system-ui", "Segoe UI", "Noto Sans Backtick Fix",
@@ -167,7 +160,7 @@ body {
   max-width: 272px;
   height: 30px;
   background: hsla(0, 0%, 100%, 0.08);
-  border: 1px solid hsla(0, 0%, 100%, 0.2);
+  border: 1px solid hsla(0, 0%, 100%, 0.12);
   border-radius: 6px;
   padding: 0 12px;
   color: #fff;
@@ -213,7 +206,7 @@ body {
 }
 .dark-toggle {
   background: none;
-  border: 1px solid hsla(0, 0%, 100%, 0.3);
+  border: 1px solid hsla(0, 0%, 100%, 0.12);
   border-radius: 6px;
   width: 28px;
   height: 28px;
@@ -225,6 +218,7 @@ body {
 }
 .dark-toggle:hover {
   background: hsla(0, 0%, 100%, 0.1);
+  border-color: hsla(0, 0%, 100%, 0.2);
 }
 .dark-toggle svg {
   width: 16px;
@@ -319,15 +313,6 @@ body {
   height: 16px;
   fill: currentColor;
 }
-.Counter {
-  background: var(--color-counter-bg);
-  border-radius: 2em;
-  padding: 0 6px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 18px;
-  color: var(--color-fg-default);
-}
 
 /* Main Content - Two Column Layout */
 .container-xl {
@@ -349,8 +334,6 @@ body {
 }
 
 /* Sidebar */
-.BorderGrid {
-}
 .BorderGrid-row {
   padding: 16px 0;
   border-bottom: 1px solid var(--color-border-default);
@@ -487,8 +470,6 @@ body {
 }
 
 /* Collapsible Box (details/summary) */
-details.Box-tree {
-}
 details.Box-tree > summary.Box-header {
   cursor: pointer;
   list-style: none;
@@ -807,7 +788,7 @@ details.Box-tree:not([open]) + .Box-readme {
 }
 .markdown-body pre code {
   display: inline;
-  max-width: auto;
+  max-width: none;
   padding: 0;
   margin: 0;
   overflow: visible;
@@ -871,6 +852,9 @@ details.Box-tree:not([open]) + .Box-readme {
   background: var(--color-canvas-default);
   vertical-align: middle;
   cursor: pointer;
+}
+.markdown-body input[type="checkbox"]:disabled {
+  cursor: default;
 }
 .markdown-body input[type="checkbox"]:checked {
   background-color: var(--color-checkbox-checked);
@@ -995,6 +979,10 @@ details.Box-tree:not([open]) + .Box-readme {
 .markdown-body img[align="left"] {
   padding-right: 20px;
 }
+:root:not(.dark) .markdown-body img[src$="#gh-dark-mode-only"],
+.dark .markdown-body img[src$="#gh-light-mode-only"] {
+  display: none;
+}
 
 /* HR */
 .markdown-body hr {
@@ -1013,7 +1001,7 @@ details.Box-tree:not([open]) + .Box-readme {
   cursor: pointer;
   font-weight: 600;
 }
-.markdown-body details summary:focus {
+.markdown-body details summary:focus:not(:focus-visible) {
   outline: none;
 }
 .markdown-body details[open] summary {
@@ -1145,6 +1133,42 @@ details.Box-tree:not([open]) + .Box-readme {
   background-color: var(--color-syntax-deletion-bg);
 }
 
+/* Tooltips */
+[data-tooltip] {
+  position: relative;
+}
+[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  background: #1f2328;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  border-radius: 6px;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.15s,
+    visibility 0.15s;
+  pointer-events: none;
+  z-index: 1000;
+}
+.AppHeader [data-tooltip]::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+[data-tooltip]:hover::after,
+[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
 /* Toast notification */
 .toast {
   position: fixed;
@@ -1156,6 +1180,7 @@ details.Box-tree:not([open]) + .Box-readme {
   border-radius: 6px;
   font-size: 14px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.3s;
   z-index: 1000;
 }
@@ -1194,7 +1219,7 @@ details.Box-tree:not([open]) + .Box-readme {
   .markdown-body h2 {
     font-size: 1.35em;
   }
-  .AppHeader-nav {
+  .AppHeader-nav a {
     display: none;
   }
 }

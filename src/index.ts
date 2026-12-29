@@ -9,6 +9,7 @@ export {
 export {
   processAlerts,
   ALERT_ICONS,
+  isAlertType,
   type AlertType,
 } from "./markdown/plugins/alerts.ts";
 export { slugify } from "./markdown/plugins/anchors.ts";
@@ -28,8 +29,9 @@ export {
   getContentType,
   resolveAssetPath,
 } from "./utils/paths.ts";
-export { openBrowser } from "./utils/browser.ts";
+export { openBrowser, getBrowserCommand } from "./utils/browser.ts";
 export { watchFile } from "./utils/watcher.ts";
+export { escapeHtml, serializeJsonForScript } from "./utils/html.ts";
 
 export {
   createServer,
@@ -39,4 +41,4 @@ export {
 } from "./server/index.ts";
 export { getHtml, type TemplateData } from "./template/html.ts";
 
-export { main } from "./cli.ts";
+export { main, parseArgs, type ParsedCliArgs } from "./cli.ts";

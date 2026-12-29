@@ -1,9 +1,19 @@
 import { type MarkdownIt, type StateCore, type Token } from "markdown-it";
 
+const TASK_PREFIX_REGEX = /^\[([ xX])\](?:\s+|$)/;
+
+function isListOpen(type: string | undefined): boolean {
+  return type === "bullet_list_open" || type === "ordered_list_open";
+}
+
+function isListClose(type: string | undefined): boolean {
+  return type === "bullet_list_close" || type === "ordered_list_close";
+}
+
 export function createTaskListPlugin(md: MarkdownIt): void {
   md.core.ruler.after("inline", "task_list", (state: StateCore) => {
     for (let i = 0; i < state.tokens.length; i++) {
-      if (state.tokens[i]?.type === "bullet_list_open") {
+      if (isListOpen(state.tokens[i]?.type)) {
         processTaskList(state, i);
       }
     }
@@ -18,21 +28,23 @@ function processTaskList(state: StateCore, listIdx: number): void {
     const token = state.tokens[i];
     if (!token) continue;
 
-    if (token.type === "bullet_list_open") {
+    if (isListOpen(token.type)) {
       depth++;
-    } else if (token.type === "bullet_list_close") {
+    } else if (isListClose(token.type)) {
       depth--;
       if (depth === 0) break;
     }
 
     if (depth === 1 && token.type === "list_item_open") {
-      const inlineIdx = findInlineToken(state.tokens, i);
-      if (inlineIdx === -1) continue;
-
-      const inlineToken = state.tokens[inlineIdx];
-      if (inlineToken && processTaskItem(state, inlineToken)) {
+      const nextToken = state.tokens[i + 1];
+      const inlineToken = state.tokens[i + 2];
+      if (
+        nextToken?.type === "paragraph_open" &&
+        inlineToken?.type === "inline" &&
+        processTaskItem(state, inlineToken)
+      ) {
         hasTaskItem = true;
-        token.attrSet("class", "task-list-item");
+        token.attrJoin("class", "task-list-item");
       }
     }
   }
@@ -42,20 +54,11 @@ function processTaskList(state: StateCore, listIdx: number): void {
   }
 }
 
-function findInlineToken(tokens: Token[], startIdx: number): number {
-  for (let i = startIdx + 1; i < tokens.length; i++) {
-    const type = tokens[i]?.type;
-    if (type === "inline") return i;
-    if (type === "list_item_close") return -1;
-  }
-  return -1;
-}
-
 function processTaskItem(state: StateCore, inlineToken: Token): boolean {
   const firstChild = inlineToken.children?.[0];
   if (!firstChild || firstChild.type !== "text") return false;
 
-  const match = firstChild.content.match(/^\[([ xX])\]\s*/);
+  const match = firstChild.content.match(TASK_PREFIX_REGEX);
   const marker = match?.[1];
   if (!marker) return false;
 

@@ -51,16 +51,13 @@ export async function captureScreenshot(
   try {
     await page.goto(url, { waitUntil: "networkidle" });
 
-    // If dark mode, click the theme toggle button
-    if (darkMode) {
-      const themeToggle = page.locator(
-        '[data-testid="theme-toggle"], [data-theme-toggle], .theme-toggle, #theme-toggle',
-      );
-      if (await themeToggle.isVisible({ timeout: 1000 }).catch(() => false)) {
-        await themeToggle.click();
-        await page.waitForTimeout(300); // Wait for transition
-      }
-    }
+    // Confirm dark mode state matches colorScheme preference without toggling it off
+    await page.waitForFunction(
+      (expectedDark) =>
+        document.documentElement.classList.contains("dark") === expectedDark,
+      darkMode,
+      { timeout: 2000 },
+    );
 
     // Wait for Mermaid diagrams to render
     if (waitForMermaid) {
@@ -90,17 +87,15 @@ async function waitForMermaidDiagrams(
   timeout: number = 10000,
 ): Promise<void> {
   try {
-    // Check if there are any mermaid containers
     const mermaidContainers = page.locator(
       ".mermaid, pre.mermaid, [data-mermaid]",
     );
     const count = await mermaidContainers.count();
 
     if (count === 0) {
-      return; // No mermaid diagrams
+      return;
     }
 
-    // Wait for mermaid to finish rendering (look for rendered SVGs)
     await page.waitForFunction(
       () => {
         const containers = document.querySelectorAll(
@@ -108,7 +103,6 @@ async function waitForMermaidDiagrams(
         );
         if (containers.length === 0) return true;
 
-        // Check if all containers have SVGs rendered
         return Array.from(containers).every(
           (container) => container.querySelector("svg") !== null,
         );
@@ -116,10 +110,24 @@ async function waitForMermaidDiagrams(
       { timeout },
     );
 
-    // Additional small wait for any animations
+    // Fail loudly if Mermaid rendered a syntax error diagram
+    const hasMermaidError = await page.evaluate(() => {
+      const containers = document.querySelectorAll(".mermaid, pre.mermaid");
+      return Array.from(containers).some(
+        (c) =>
+          c.querySelector('svg[aria-roledescription="error"]') !== null ||
+          (c.textContent ?? "").includes("Syntax error in text"),
+      );
+    });
+    if (hasMermaidError) {
+      throw new Error("Mermaid diagram failed to render (syntax error)");
+    }
+
     await page.waitForTimeout(200);
-  } catch {
-    // Timeout waiting for mermaid - continue anyway
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("Mermaid diagram failed")) {
+      throw err;
+    }
     console.warn("Timeout waiting for Mermaid diagrams to render");
   }
 }
@@ -127,7 +135,6 @@ async function waitForMermaidDiagrams(
 async function waitForFonts(page: Page, timeout: number = 5000): Promise<void> {
   try {
     await page.evaluate(() => document.fonts.ready);
-    // Small additional wait for font rendering to settle
     await page.waitForTimeout(100);
   } catch {
     console.warn("Timeout waiting for fonts to load");
@@ -149,14 +156,10 @@ export async function captureGistScreenshot(
   try {
     await page.goto(gistUrl, { waitUntil: "networkidle" });
 
-    // GitHub gist uses .markdown-body for rendered markdown
     const element = page.locator(".markdown-body").first();
     await element.waitFor({ state: "visible", timeout: 10000 });
 
-    // Wait for fonts to load
     await waitForFonts(page);
-
-    // Wait a bit for any dynamic content
     await page.waitForTimeout(500);
 
     const screenshot = await element.screenshot({

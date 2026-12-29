@@ -81,6 +81,14 @@ describe("renderMarkdown", () => {
 
     expect(output).toContain('href="https://example.com"');
   });
+
+  test("respects custom parser options", () => {
+    const rawHtml = "<div>Raw</div>";
+    expect(renderMarkdown(rawHtml, { html: false })).toContain(
+      "&lt;div&gt;Raw&lt;/div&gt;",
+    );
+    expect(renderMarkdown(rawHtml)).toContain("<div>Raw</div>");
+  });
 });
 
 describe("extractDescription", () => {
@@ -148,10 +156,37 @@ describe("extractDescription", () => {
   });
 
   test("strips formatting from description", () => {
-    const input = "# Title\n\nThis is **bold** and *italic* and `code`.";
+    const input =
+      "# Title\n\nThis is **bold**, __also bold__, *italic*, _also italic_, ~~old~~, and `code`.";
     const description = extractDescription(input);
 
-    expect(description).toBe("This is bold and italic and code.");
+    expect(description).toBe(
+      "This is bold, also bold, italic, also italic, old, and code.",
+    );
+  });
+
+  test("skips fenced code blocks after heading", () => {
+    const input =
+      "# Title\n\n```bash\necho not-a-description\n```\n\nReal description.";
+    expect(extractDescription(input)).toBe("Real description.");
+  });
+
+  test("skips YAML frontmatter", () => {
+    const input =
+      "---\ntitle: My Doc\nauthor: Alice\n---\n\n# Heading\n\nActual body description.";
+    expect(extractDescription(input)).toBe("Actual body description.");
+  });
+
+  test("supports paragraphs starting with bold text", () => {
+    const input = "# Title\n\n**peekmd** previews markdown files locally.";
+    expect(extractDescription(input)).toBe(
+      "peekmd previews markdown files locally.",
+    );
+  });
+
+  test("falls back to first paragraph when document has no heading", () => {
+    const input = "A quick note without a heading.";
+    expect(extractDescription(input)).toBe("A quick note without a heading.");
   });
 });
 
@@ -169,5 +204,11 @@ describe("extractTopics", () => {
 
     expect(topics).toContain("foo");
     expect(topics).toContain("bar");
+  });
+
+  test("caps topics at 5 unique tags", () => {
+    const topics = extractTopics("alpha-beta-gamma-delta-epsilon-zeta");
+    expect(topics.length).toBe(5);
+    expect(topics[0]).toBe("markdown");
   });
 });

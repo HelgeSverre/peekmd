@@ -4,12 +4,12 @@ import { type MarkdownIt } from "markdown-it";
 export function highlightCode(code: string, language: string): string {
   if (language && hljs.getLanguage(language)) {
     try {
-      return hljs.highlight(code, { language }).value;
+      return hljs.highlight(code, { language, ignoreIllegals: true }).value;
     } catch {
-      // Fall through to auto-highlight
+      return "";
     }
   }
-  return hljs.highlightAuto(code).value;
+  return "";
 }
 
 export function createHighlightPlugin(md: MarkdownIt): void {

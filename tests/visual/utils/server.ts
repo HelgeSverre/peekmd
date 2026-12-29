@@ -23,52 +23,31 @@ export async function startTestServer(
   const dirPath = getRelativePath(filePath) || "";
   const markdownDir = dirname(filePath);
 
-  // Find an available port if not specified
-  const serverPort = port || (await findAvailablePort());
-
   const state: ServerState = { server: null, isOpen: true };
 
-  const { server, stop } = await createServer(
+  const { port: boundPort, stop } = await createServer(
     {
-      port: serverPort,
+      port: port ?? 0,
       filePath,
       filename,
       content,
       repoName,
       dirPath,
       markdownDir,
+      autoClose: false,
     },
     state,
   );
 
-  const url = `http://localhost:${serverPort}`;
+  const url = `http://localhost:${boundPort}`;
 
-  // Wait for server to be ready
   await waitForServer(url);
 
   return {
     url,
-    port: serverPort,
-    stop: () => {
-      stop();
-    },
+    port: boundPort,
+    stop,
   };
-}
-
-async function findAvailablePort(startPort: number = 4000): Promise<number> {
-  for (let port = startPort; port < startPort + 100; port++) {
-    try {
-      const testServer = Bun.serve({
-        port,
-        fetch: () => new Response("test"),
-      });
-      testServer.stop();
-      return port;
-    } catch {
-      // Port in use, try next
-    }
-  }
-  throw new Error("Could not find available port");
 }
 
 async function waitForServer(

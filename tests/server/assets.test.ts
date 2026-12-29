@@ -1,8 +1,10 @@
 import { test, expect, describe } from "bun:test";
+import { resolve } from "path";
 import {
   isAssetRequest,
   extractAssetPath,
   rewriteAssetUrls,
+  serveAsset,
 } from "../../src/server/assets.ts";
 
 describe("isAssetRequest", () => {
@@ -31,6 +33,10 @@ describe("extractAssetPath", () => {
     );
     expect(extractAssetPath("/__assets__/.%2Fimage.png")).toBe("./image.png");
   });
+
+  test("returns null on malformed URI encoding instead of throwing", () => {
+    expect(extractAssetPath("/__assets__/%E0%A4%A")).toBeNull();
+  });
 });
 
 describe("rewriteAssetUrls", () => {
@@ -49,18 +55,35 @@ describe("rewriteAssetUrls", () => {
     expect(output).toContain("/__assets__/");
   });
 
-  test("does not rewrite http URLs", () => {
-    const input = '<img src="https://example.com/image.png">';
-    const output = rewriteAssetUrls(input, "/path/to/md");
+  test("preserves GitHub theme fragments and query strings outside encoding", () => {
+    const darkImg = '<img src="./logo-dark.png#gh-dark-mode-only" alt="Logo">';
+    expect(rewriteAssetUrls(darkImg)).toBe(
+      `<img src="/__assets__/${encodeURIComponent("./logo-dark.png")}#gh-dark-mode-only" alt="Logo">`,
+    );
 
-    expect(output).toBe(input);
+    const queryImg = '<img src="./pic.png?v=2">';
+    expect(rewriteAssetUrls(queryImg)).toBe(
+      `<img src="/__assets__/${encodeURIComponent("./pic.png")}?v=2">`,
+    );
   });
 
-  test("does not rewrite data URIs", () => {
-    const input = '<img src="data:image/png;base64,abc123">';
-    const output = rewriteAssetUrls(input, "/path/to/md");
+  test("handles filenames with single quotes inside double-quoted src", () => {
+    const input = `<img src="./it's-a-pic.png">`;
+    const output = rewriteAssetUrls(input);
+    expect(output).toBe(
+      `<img src="/__assets__/${encodeURIComponent("./it's-a-pic.png")}">`,
+    );
+  });
 
-    expect(output).toBe(input);
+  test("does not rewrite http, protocol-relative, data, or blob URLs", () => {
+    for (const input of [
+      '<img src="https://example.com/image.png">',
+      '<img src="//cdn.example.com/image.png">',
+      '<img src="data:image/png;base64,abc123">',
+      '<img src="blob:https://example.com/uuid">',
+    ]) {
+      expect(rewriteAssetUrls(input)).toBe(input);
+    }
   });
 
   test("preserves other img attributes", () => {
@@ -84,5 +107,25 @@ describe("rewriteAssetUrls", () => {
     const output = rewriteAssetUrls(input, "/path/to/md");
 
     expect(output).toBe(input);
+  });
+});
+
+describe("serveAsset", () => {
+  test("serves existing file with no-cache header", async () => {
+    const fixturesDir = resolve(__dirname, "../fixtures");
+    const response = await serveAsset("basic.md", fixturesDir);
+
+    expect(response).not.toBeNull();
+    expect(response!.status).toBe(200);
+    expect(response!.headers.get("Content-Type")).toBe("text/markdown");
+    expect(response!.headers.get("Cache-Control")).toBe("no-cache");
+    expect(await response!.text()).toContain("Basic Markdown");
+  });
+
+  test("returns 404 for missing file", async () => {
+    const fixturesDir = resolve(__dirname, "../fixtures");
+    const response = await serveAsset("does-not-exist.png", fixturesDir);
+
+    expect(response!.status).toBe(404);
   });
 });

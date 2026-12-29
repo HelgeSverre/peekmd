@@ -1,25 +1,35 @@
+export function getBrowserCommand(
+  url: string,
+  platform: NodeJS.Platform = process.platform,
+): string[] | null {
+  switch (platform) {
+    case "darwin":
+      return ["open", url];
+    case "win32":
+      return ["cmd", "/c", "start", "", url];
+    case "linux":
+    case "freebsd":
+    case "openbsd":
+    case "sunos":
+      return ["xdg-open", url];
+    default:
+      return null;
+  }
+}
+
 export async function openBrowser(url: string): Promise<void> {
-  const { execSync } = await import("child_process");
-
-  const commands: Record<NodeJS.Platform, string | null> = {
-    darwin: `open "${url}"`,
-    win32: `start "" "${url}"`,
-    linux: `xdg-open "${url}"`,
-    aix: null,
-    android: null,
-    freebsd: `xdg-open "${url}"`,
-    haiku: null,
-    openbsd: `xdg-open "${url}"`,
-    sunos: `xdg-open "${url}"`,
-    cygwin: null,
-    netbsd: null,
-  };
-
-  const command = commands[process.platform];
+  const command = getBrowserCommand(url);
   if (!command) return;
 
   try {
-    execSync(command, { stdio: "ignore" });
+    const proc = Bun.spawn(command, {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const exitCode = await proc.exited;
+    if (exitCode !== 0) {
+      throw new Error(`Browser command exited with code ${exitCode}`);
+    }
   } catch {
     console.log(
       "[peekmd] Could not open browser automatically. Please open the URL manually.",

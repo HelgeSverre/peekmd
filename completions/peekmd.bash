@@ -2,12 +2,18 @@
 # Install: source completions/peekmd.bash (or copy to /etc/bash_completion.d/)
 
 _peekmd() {
-  local cur
+  local cur prev
   cur="${COMP_WORDS[COMP_CWORD]}"
+  prev="${COMP_WORDS[COMP_CWORD - 1]}"
+
+  if [[ "$prev" == "-p" || "$prev" == "--port" ]]; then
+    return 0
+  fi
+
   if [[ "$cur" == -* ]]; then
-    COMPREPLY=($(compgen -W "--version -v --no-open --no-browser --help" -- "$cur"))
+    COMPREPLY=($(compgen -W "-p --port --no-open --no-browser -v --version -h --help" -- "$cur"))
   else
-    COMPREPLY=($(compgen -f -X '!*.md' -- "$cur"))
+    COMPREPLY=($(compgen -f -X '!*.@(md|markdown|mdown)' -- "$cur"))
   fi
 }
 

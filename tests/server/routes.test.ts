@@ -11,7 +11,6 @@ function createMockContext(
     repoName: "test-repo",
     dirPath: "",
     markdownDir: resolve(__dirname, "../fixtures"),
-    server: null,
     onClose: () => {},
     onPing: () => {},
     ...overrides,
@@ -45,19 +44,15 @@ describe("handleRequest", () => {
       expect(html).toContain("Some paragraph text");
     });
 
-    test("includes repo name in output", async () => {
-      const context = createMockContext({ repoName: "my-awesome-repo" });
+    test("includes repo name and filename in output", async () => {
+      const context = createMockContext({
+        repoName: "my-awesome-repo",
+        filename: "README.md",
+      });
       const response = await handleRequest(createRequest("/"), context);
       const html = await response.text();
 
       expect(html).toContain("my-awesome-repo");
-    });
-
-    test("includes filename in output", async () => {
-      const context = createMockContext({ filename: "README.md" });
-      const response = await handleRequest(createRequest("/"), context);
-      const html = await response.text();
-
       expect(html).toContain("README.md");
     });
 
@@ -71,6 +66,47 @@ describe("handleRequest", () => {
       expect(html).toContain("<pre>");
       expect(html).toContain("<code");
       expect(html).toContain("hljs");
+    });
+
+    test("reflects updated content when getContent changes", async () => {
+      let current = "# Version 1";
+      const context = createMockContext({ getContent: () => current });
+
+      const html1 = await (await handleRequest(createRequest("/"), context)).text();
+      expect(html1).toContain("Version 1");
+
+      current = "# Version 2";
+      const html2 = await (await handleRequest(createRequest("/"), context)).text();
+      expect(html2).toContain("Version 2");
+      expect(html2).not.toContain("Version 1");
+    });
+
+    test("escapes HTML in repoName, filename, and topics", async () => {
+      const context = createMockContext({
+        repoName: "<evil>&repo",
+        filename: "bad<name>.md",
+      });
+      const html = await (await handleRequest(createRequest("/"), context)).text();
+
+      expect(html).not.toContain("<evil>");
+      expect(html).not.toContain("<name>");
+      expect(html).toContain("&lt;evil&gt;&amp;repo");
+    });
+  });
+
+  describe("GET /ping", () => {
+    test("returns ok and invokes onPing", async () => {
+      let pingCalled = false;
+      const context = createMockContext({
+        onPing: () => {
+          pingCalled = true;
+        },
+      });
+
+      const response = await handleRequest(createRequest("/ping"), context);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("ok");
+      expect(pingCalled).toBe(true);
     });
   });
 
@@ -108,9 +144,17 @@ describe("handleRequest", () => {
       expect(response.status).toBe(404);
     });
 
+    test("returns 400 for malformed URI encoding", async () => {
+      const context = createMockContext();
+      const response = await handleRequest(
+        createRequest("/__assets__/%E0%A4%A"),
+        context,
+      );
+
+      expect(response.status).toBe(400);
+    });
+
     test("serves existing asset from markdown directory", async () => {
-      // This test relies on fixtures directory having files
-      // markdownDir must be within cwd for security check to pass
       const context = createMockContext({
         markdownDir: resolve(__dirname, "../fixtures"),
       });
@@ -119,8 +163,9 @@ describe("handleRequest", () => {
         context,
       );
 
-      // basic.md exists in fixtures, should be served
       expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("no-cache");
+      expect(await response.text()).toContain("Basic Markdown");
     });
 
     test("blocks directory traversal attempts", async () => {
